@@ -51,6 +51,10 @@ Each percentage starts at a base rate and moves in log-odds with every finding.
 
 Wording alone can move the scam figure to about 39% at most, and without one strong sign the figure is capped at 45%.
 
+### Employer check
+
+The company name is matched to a website, and the domain registry says when that address was first registered. On 14 employers from a real Vancouver search, 12 were identified. An old address suggests an established business, but scammers can copy a real company's name, so this only lowers the scam figure slightly and is ignored when there is a strong scam sign.
+
 ### Scam wording model, measured
 
 Logistic regression on words and word pairs, trained on [EMSCAD](https://huggingface.co/datasets/victor/real-or-fake-fake-jobposting-prediction) (public domain, 17,880 ads, 866 fraudulent) plus 5,781 live postings from 62 employers. Near-copies are grouped so that no scam appears in both training and test.

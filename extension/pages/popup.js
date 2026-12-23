@@ -43,6 +43,19 @@ function signalRows(rows) {
   });
 }
 
+function jobRow(x) {
+  const li = document.createElement("li"), href = x.official || x.url, t = document.createElement(/^https:\/\//.test(href) ? "a" : "b"), v = document.createElement("span");
+  t.textContent = x.title;
+  if (t.tagName === "A") { t.href = href; t.target = "_blank"; t.rel = "noopener noreferrer"; }
+  v.className = "points " + x.tone;
+  v.textContent = x.verdict === "closed" || x.verdict === "blocked" ? x.label : x.chance + "%";
+  li.append(t, v);
+  const line = (text) => { const d = document.createElement("span"); d.className = "detail"; d.textContent = text; li.append(d); };
+  line([x.company, x.verdict === "closed" || x.verdict === "blocked" ? "" : x.label].filter(Boolean).join(" \u00b7 "));
+  if (x.why.length) line(x.why.join(" \u00b7 "));
+  return li;
+}
+
 function offerPageCheck(cards) {
   if (cards.length < 2) return;
   $("page").hidden = false;
@@ -51,20 +64,18 @@ function offerPageCheck(cards) {
     $("checkAll").disabled = true;
     $("pageStatus").textContent = "Looking up " + cards.length + " jobs. This can take a minute.";
     try {
-      const order = { verified: 0, clear: 1, unknown: 2, caution: 3, blocked: 4, ghost: 5, closed: 6, scam: 7 };
-      const res = (await send({ type: "checkCards", cards })).sort((a, b) => order[a.verdict] - order[b.verdict] || (a.chance || 0) - (b.chance || 0));
-      const n = (v) => res.filter((x) => v.includes(x.verdict)).length;
-      $("pageStatus").textContent = n(["verified"]) + " confirmed on official boards, " + n(["ghost", "closed", "scam", "caution"]) + " with warnings, " + n(["clear", "unknown", "blocked"]) + " not confirmed. Best bets first. Open a job and check it alone to include its full text.";
-      $("pageList").replaceChildren(...res.map((x) => {
-        const li = document.createElement("li"), t = document.createElement(x.official || x.url ? "a" : "b"), v = document.createElement("span"), d = document.createElement("span");
-        t.textContent = x.title;
-        if (/^https:\/\//.test(x.official || x.url)) { t.href = x.official || x.url; t.target = "_blank"; t.rel = "noopener noreferrer"; }
-        v.className = "points " + x.tone;
-        v.textContent = x.label + (x.chance == null || x.verdict === "closed" ? "" : " " + x.chance + "%");
-        d.className = "detail";
-        d.textContent = [x.company, x.why].filter(Boolean).join(" · ");
-        li.append(t, v, d);
-        return li;
+      const res = await send({ type: "checkCards", cards });
+      const groups = [["Apply", "good", ["verified", "clear"]], ["Check first", "ok", ["plain", "caution"]], ["Skip", "bad", ["ghost", "closed", "scam", "blocked"]]]
+        .map(([name, tone, v]) => ({ name, tone, jobs: res.filter((x) => v.includes(x.verdict)).sort((a, b) => a.chance - b.chance) }));
+      $("pageStatus").textContent = "Lowest risk first. The percentage is the estimated chance that a job is false or a scam. Open a job and click RealRole again to check its full text.";
+      $("pageList").replaceChildren(...groups.filter((g) => g.jobs.length).map((g) => {
+        const box = document.createElement("section"), h = document.createElement("h2"), ul = document.createElement("ul");
+        h.className = g.tone;
+        h.textContent = g.name + " (" + g.jobs.length + ")";
+        ul.className = "signals";
+        ul.append(...g.jobs.map(jobRow));
+        box.append(h, ul);
+        return box;
       }));
     } catch (e) { $("pageStatus").textContent = "The check failed: " + e.message; }
     $("checkAll").disabled = false;
@@ -93,8 +104,8 @@ function render(job, r) {
   $("verdict").textContent = r.label;
   $("verdict").className = "verdict " + r.tone;
   $("advice").textContent = r.advice;
-  $("chance").textContent = r.verdict === "closed" ? "" : r.chance == null ? "Too little information to estimate a chance." : pct(r.chance) + " chance this is a false or scam job";
-  for (const k of ["ghost", "scam"]) { $(k).value = r[k]; $(k + "N").textContent = r.chance == null ? "\u2013" : pct(r[k]); $(k).setAttribute("aria-label", k + " risk " + r[k] + "%"); }
+  $("chance").textContent = r.verdict === "closed" ? "" : pct(r.chance) + " chance this is a false or scam job";
+  for (const k of ["ghost", "scam"]) { $(k).value = r[k]; $(k + "N").textContent = pct(r[k]); $(k).setAttribute("aria-label", k + " risk " + r[k] + "%"); }
   const conf = { high: "We could check most things.", medium: "We could check some things.", low: "We could check very little." }[r.confidence];
   $("confidence").textContent = conf + (r.network ? (r.official.failed ? " A job board did not answer, so try again later." : "") : " Online checks are off in Settings.") + " Percentages are estimates, not proof.";
   const rows = (r.closed ? [{ title: r.closed, points: null, detail: "" }] : []).concat(r.signals);
@@ -109,7 +120,7 @@ function render(job, r) {
   label();
   $("block").onclick = async () => { await send({ type: "block", company: job.company, on: !blocked }); blocked = !blocked; label(); };
   $("copy").onclick = async () => {
-    const lines = [r.label + ": " + job.title + " at " + (job.company || "unnamed employer"), job.url, (r.chance == null ? "Too little information for an estimate" : pct(r.chance) + " chance of a false or scam job (ghost " + r.ghost + "%, scam " + r.scam + "%). Estimates, not proof.")].concat(rows.map((s) => "- " + s.title + (s.detail ? ": " + s.detail : "")));
+    const lines = [r.label + ": " + job.title + " at " + (job.company || "unnamed employer"), job.url, (pct(r.chance) + " chance of a false or scam job (ghost " + r.ghost + "%, scam " + r.scam + "%). Estimates, not proof.")].concat(rows.map((s) => "- " + s.title + (s.detail ? ": " + s.detail : "")));
     await navigator.clipboard.writeText(lines.join("\n"));
     $("copy").textContent = "Copied";
   };

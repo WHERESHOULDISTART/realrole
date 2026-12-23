@@ -71,12 +71,25 @@
   }
 
   function indeed(doc, url) {
-    const t = pick(doc, '[data-testid="jobsearch-JobInfoHeader-title"]', ".jobsearch-JobInfoHeader-title", "h1");
+    // Newer layout first (vj-...), then the older one. Both are in use.
+    const title = txt(pick(doc, '[data-testid="vj-job-title"]', '[data-testid="jobsearch-JobInfoHeader-title"]', ".jobsearch-JobInfoHeader-title", "h1")).replace(/\s*-?\s*job post$/i, "");
+    const meta = doc.querySelector('[data-testid="company-info-metadata"]');
+    const company = txt(meta && meta.querySelector("a")) || txt(pick(doc, '[data-testid="inlineHeader-companyName"]', "[data-company-name]"));
+    const place = meta ? clean(txt(meta).replace(company, "")) : ""; // name and place can run together
+    const head = doc.querySelector('[data-testid="vj-job-description-heading"]');
+    const header = txt(doc.querySelector('[data-testid="desktop-job-header"]')) || txt(doc.querySelector("#salaryInfoAndJobType"));
+    const pay = header.match(/(?:from |up to )?[$£€₹]\s?[\d,.]+(?:\s*[–-]\s*[$£€₹]?\s?[\d,.]+)?\s*(?:an?|per)\s*(?:hour|day|week|month|year)/i);
+    // The address does not always name the open job, so find its card first.
+    const same = (c) => c && RR.fold(c.title) === RR.fold(title) && RR.companyKey(c.company) === RR.companyKey(company);
+    const card = [...doc.querySelectorAll(".job_seen_beacon")].map((el) => readCard(el, "indeed")).find(same);
+    const age = [...doc.querySelectorAll("script")].map((x) => x.textContent.match(/"hiringInsightsModel":\{"age":"([^"]{1,40})"/)).find(Boolean);
     return {
-      id: url.searchParams.get("vjk") || url.searchParams.get("jk"), title: txt(t).replace(/\s*-?\s*job post$/i, ""),
-      company: txt(pick(doc, '[data-testid="inlineHeader-companyName"]', "[data-company-name]")),
-      location: txt(pick(doc, '[data-testid="inlineHeader-companyLocation"]', '[data-testid="job-location"]')),
-      description: body(doc.querySelector("#jobDescriptionText")), salary: txt(doc.querySelector("#salaryInfoAndJobType")).match(/[$£€₹]/) ? txt(doc.querySelector("#salaryInfoAndJobType")) : ""
+      id: (card && card.id) || url.searchParams.get("vjk") || url.searchParams.get("jk"), title, company,
+      location: place || txt(pick(doc, '[data-testid="inlineHeader-companyLocation"]', '[data-testid="job-location"]')),
+      description: body(doc.querySelector("#jobDescriptionText") || (head && head.parentElement)).replace(/^full job description\s*/i, ""),
+      salary: pay ? pay[0] : "",
+      // On a results page this script describes the first job only, so trust it on a job's own page.
+      postedText: age && /viewjob/.test(url.pathname) ? age[1] : ""
     };
   }
 
@@ -119,6 +132,7 @@
     const gen = known ? {} : generic(doc);
     const job = { site: s, url: url.origin + url.pathname, id: null };
     for (const k of ["id", "title", "company", "location", "description", "postedText", "datePosted", "validThrough", "salary", "applicants"]) job[k] = own[k] || ld[k] || gen[k] || (k === "applicants" ? null : "");
+    if (known && job.id) addFacts(job, pageFacts(doc, s).get(job.id));
     job.structured = Boolean(ld.title) || known;
     const ref = RR.parseLink(href);
     const links = [];
@@ -143,6 +157,57 @@
     simplyhired: '[data-testid="searchSerpJob"]',
     naukri: ".srp-jobtuple-wrapper[data-job-id]"
   };
+  // Some sites show little on a card but ship more in the page itself: exact
+  // dates, pay, ratings. Reading it needs no extra requests. Returns id -> facts.
+  function pageFacts(doc, s) {
+    const facts = new Map();
+    const day = (ms) => (Number(ms) > 1e12 ? new Date(Number(ms)).toISOString() : "");
+    const plain = (h) => clean(htmlToText(h));
+    try {
+      if (s === "indeed") {
+        const mark = 'providerData["mosaic-provider-jobcards"]=';
+        for (const el of doc.querySelectorAll("script")) {
+          const t = el.textContent, i = t.indexOf(mark);
+          if (i < 0) continue;
+          const data = JSON.parse(jsonAt(t, i + mark.length));
+          for (const r of data.metaData.mosaicProviderJobCardsModel.results) {
+            const first = Math.min(...[r.createDate, r.pubDate].map(Number).filter((n) => n > 1e12));
+            facts.set(r.jobkey, { datePosted: Number.isFinite(first) ? day(first) : "", salary: clean(r.salarySnippet && r.salarySnippet.text), rating: r.companyRating || 0, reviews: r.companyReviewCount || 0, snippet: plain(r.snippet), applicants: r.organicApplyStartCount > 0 ? r.organicApplyStartCount : null, closedText: r.expired ? "expired" : "" });
+          }
+        }
+      } else if (s === "simplyhired") {
+        const el = doc.getElementById("__NEXT_DATA__");
+        for (const r of (el && JSON.parse(el.textContent).props.pageProps.jobs) || [])
+          facts.set(r.jobKey, { datePosted: day(r.dateOnIndeed), salary: clean(r.salaryInfo), rating: Number(r.companyRating) || 0, snippet: plain(r.snippet) });
+      } else if (s === "ziprecruiter") {
+        for (const el of doc.querySelectorAll("script")) {
+          const t = el.textContent;
+          if (!t.includes("rollingPostedAt")) continue;
+          // Each job's record starts at its listing key and holds one posted time.
+          const flat = t.replace(/\\+"/g, '"');
+          for (const part of flat.split('"listingKey":"').slice(1)) {
+            const id = part.slice(0, part.indexOf('"')), m = part.match(/"rollingPostedAt":"([^"]{1,40})"/);
+            if (m && !facts.has(id)) facts.set(id, { postedText: m[1] });
+          }
+        }
+      }
+    } catch (e) { /* layout changed: fall back to what the card shows */ }
+    return facts;
+  }
+  // The JSON object that starts at position i, found by matching braces.
+  function jsonAt(t, i) {
+    let depth = 0, quoted = false;
+    for (let k = i; k < t.length; k++) {
+      const c = t[k];
+      if (quoted) { if (c === "\\") k++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) return t.slice(i, k + 1);
+    }
+    return "null";
+  }
+  const addFacts = (job, f) => { if (f) for (const [k, v] of Object.entries(f)) if (v && !job[k]) job[k] = v; return job; };
+
   function readCard(el, s) {
     const lines = String(el.innerText || el.textContent || "").split("\n").map(clean).filter(Boolean);
     const card = { site: s, reposted: lines.some((l) => /^reposted\b/i.test(l)), postedText: lines.find((l) => l.length < 60 && AGE_LINE.test(l)) || "", closedText: (lines.join(" ").match(CLOSED) || [""])[0] };
@@ -173,14 +238,19 @@
       const age = txt(el.querySelector('[data-test="job-age"]')); if (age) card.postedText = age;
     }
     const link = el.querySelector('a[href*="/jobs/view/"], a[data-jk], a[data-test="job-title"], a[href*="/job-detail/"], a[href*="/job/"], a.title');
-    card.url = s === "linkedin" && card.id ? "https://www.linkedin.com/jobs/view/" + card.id + "/" : link && /^https:/.test(link.href) ? link.href : "";
+    card.url = s === "linkedin" && card.id ? "https://www.linkedin.com/jobs/view/" + card.id + "/"
+      // Sponsored links are long trackers that bill the employer, so link to the job itself.
+      : s === "indeed" && card.id ? el.ownerDocument.location.origin + "/viewjob?jk=" + encodeURIComponent(card.id) : link && /^https:/.test(link.href) ? link.href : "";
     return card.id && card.title ? card : null;
   }
   function readCards(doc, host) {
     const s = site(host), seen = new Set();
     if (!CARDS[s]) return [];
-    return [...doc.querySelectorAll(CARDS[s])].map((el) => readCard(el, s)).filter((c) => c && !seen.has(c.id) && seen.add(c.id)).slice(0, 60);
+    const facts = pageFacts(doc, s);
+    // The same job often appears twice, once as an advert.
+    const same = (c) => [c.title, c.company, c.location].map(RR.fold).join("|");
+    return [...doc.querySelectorAll(CARDS[s])].map((el) => readCard(el, s)).filter((c) => c && !seen.has(same(c)) && seen.add(same(c))).map((c) => addFacts(c, facts.get(c.id))).slice(0, 60);
   }
 
-  Object.assign(RR, { readJob, readCard, readCards, siteOf: site, CARDS });
+  Object.assign(RR, { readJob, readCard, readCards, pageFacts, addFacts, siteOf: site, CARDS });
 })(globalThis);

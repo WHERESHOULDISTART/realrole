@@ -23,7 +23,7 @@
     el.dataset.realroleHidden = filtered && cfg.mode === "hide" ? "1" : "";
     if (filtered && cfg.mode === "hide" && !reveal) el.style.setProperty("display", "none", "important");
     if (filtered && cfg.mode === "dim") el.style.setProperty("opacity", "0.4", "important");
-    if (r.verdict === "unknown" || r.verdict === "clear") return; // no news, no clutter
+    if (r.verdict === "plain" || r.verdict === "clear") return; // no news, no clutter
     const tag = document.createElement("div");
     tag.className = "realrole-tag";
     tag.textContent = r.label + (r.chance != null && r.tone !== "good" && r.verdict !== "closed" && r.verdict !== "blocked" ? " (" + r.chance + "% risk)" : "") + (r.why && r.why !== r.label ? " · " + r.why : "");
@@ -53,10 +53,11 @@
   async function scan() {
     if (stopped) return;
     const fresh = [];
+    let facts = null;
     for (const el of document.querySelectorAll(selector)) {
       const card = RR.readCard(el, site);
       // Sites reuse card elements while scrolling, so compare IDs, not elements.
-      if (card && el.dataset.realrole !== card.id) { el.dataset.realrole = card.id; reset(el); fresh.push([el, card]); }
+      if (card && el.dataset.realrole !== card.id) { el.dataset.realrole = card.id; reset(el); facts = facts || RR.pageFacts(document, site); RR.addFacts(card, facts.get(card.id)); fresh.push([el, card]); }
     }
     if (fresh.length) {
       const res = await send({ type: "scoreCards", cards: fresh.map((f) => f[1]) });
@@ -68,7 +69,7 @@
       lastDetail = job.id;
       const done = await send({ type: "autoAnalyze", job });
       const el = done && [...document.querySelectorAll(selector)].find((c) => c.dataset.realrole === done.id);
-      if (el) { const card = RR.readCard(el, site); const res = card && await send({ type: "scoreCards", cards: [card] }); if (res) paint(el, res.results[0], res); updateBar(); }
+      if (el) { const card = RR.addFacts(RR.readCard(el, site), RR.pageFacts(document, site).get(done.id)); const res = card && await send({ type: "scoreCards", cards: [card] }); if (res) paint(el, res.results[0], res); updateBar(); }
     }
   }
 

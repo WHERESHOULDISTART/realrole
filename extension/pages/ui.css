@@ -44,6 +44,6 @@ details[open] > * + * { margin-top: 8px; }
 #msgOut { display: grid; gap: 6px; }
 #msgOut .verdict { font-size: 18px; }
 #page { display: grid; gap: 8px; }
-#pageList:empty { display: none; }
+#pageList { display: grid; gap: 14px; }
 #chance { font-weight: 600; }
 .signals .points { text-align: right; }

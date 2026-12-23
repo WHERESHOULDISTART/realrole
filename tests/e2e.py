@@ -112,6 +112,16 @@ def indeed_page():
     li = "".join(f'<li><div class="job_seen_beacon"><h2 class="jobTitle"><a data-jk="{i}" href="#">{t}</a></h2><span data-testid="company-name">{c}</span><div data-testid="text-location">{l}</div><span>{a}</span></div></li>' for i, t, c, l, a in cards)
     return f'<!doctype html><title>Jobs</title><main><ul id="list">{li}</ul><h2 data-testid="jobsearch-JobInfoHeader-title">Backend Engineer - job post</h2><div data-testid="inlineHeader-companyName">Acme</div><div id="jobDescriptionText">{DESC}<p>To apply, message our manager on Telegram. You must pay a $40 training fee.</p></div></main>'
 
+def indeed_new_page(view):
+    """Indeed's December 2026 layout: no dates on cards, exact ones in a script."""
+    now = int(time.time() * 1000); day = 86400000
+    rows = [("n1", "User Support Technician", "TransCold Distribution Ltd.", 62, 0, 0), ("n2", "Systems Specialist", "T&T Supermarket", 9, 3.4, 504), ("n3", "Help Desk {Tier 1}", "Quiet Local Shop", 12, 0, 0)]
+    pane = f'<div data-testid="desktop-job-header"><div data-testid="company-info-title-row"><h5 data-testid="vj-job-title">User Support Technician</h5></div><div data-testid="company-info-metadata"><div><div><a href="/cmp/x">TransCold Distribution Ltd.</a></div><div>Surrey, BC V3V 4G8</div></div></div><p>$70,000 a year</p></div><div><h4 data-testid="vj-job-description-heading">Full job description</h4><div>{DESC}</div></div>'
+    if view: return '<!doctype html><title>x</title><script>window.x={"hiringInsightsModel":{"age":"30+ days ago","n":1}}</script><main>' + pane + "</main>"
+    cards = "".join(f'<div class="job_seen_beacon"><h2><a data-jk="{i}" href="/pagead/clk?x">{t}</a></h2><span data-testid="company-name">{c.replace("&", "&amp;")}</span><div data-testid="text-location">Vancouver, BC</div></div>' for i, t, c, *_ in rows + [("n1b",) + rows[0][1:]])
+    data = {"metaData": {"mosaicProviderJobCardsModel": {"results": [{"jobkey": i, "createDate": now - d * day, "pubDate": now - d * day + 5, "companyRating": r, "companyReviewCount": n, "snippet": "<li>Braces } and \"quotes\" here</li>", "salarySnippet": {"text": "$30 an hour"}, "organicApplyStartCount": 40} for i, t, c, d, r, n in rows]}}}
+    return '<!doctype html><title>x</title><script id="mosaic-data">window.mosaic={providerData:{}};window.mosaic.providerData["mosaic-provider-jobcards"]=' + json.dumps(data).replace("</", "<\\/") + ";var more={};</script><main>" + cards + pane + "</main>"
+
 def linkedin_page():
     # Mirrors the class-less layout LinkedIn served in December 2026.
     def card(i, t, c, l, a): return f'<div componentkey="job-card-component-ref-{i}"><div role="button"><p><span>{t} (Verified job)</span><span>{t}</span></p><p>{c}</p><p>{l}</p><p><span>{a}</span></p></div><button aria-label="Dismiss {t} job">x</button></div>'
@@ -217,8 +227,20 @@ def run(part):
 
         if part == "sites":
             send({"type": "saveSettings", "patch": {"network": False, "mode": "label", "sites": {k: True for k in SITE_PAGES}}})
+            s, p = popup_for(b, ext, "https://ca.indeed.com/jobs?q=it", indeed_new_page(False))
+            t = b.js(p, "document.body.innerText")
+            check("Indeed new layout: open job is read", all(x in t for x in ("User Support Technician", "TransCold Distribution Ltd. · Surrey", "Open for 62 days", "$70,000 a year")), t)
+            b.js(p, "document.getElementById('checkAll').click()"); b.wait(p, "document.querySelectorAll('#pageList li').length", 6)
+            t = b.js(p, "document.getElementById('page').innerText")
+            check("Indeed new layout: repeats merged, dates and reviews used", all(x in t for x in ("Check all 3 jobs", "Apply (1)", "Posted 9 days ago", "Reviewed by 504 people")), t)
+            b.shot(p, "popup-page", 390, 1150)
+            check("Indeed new layout: every job has a percentage", b.js(p, "[...document.querySelectorAll('#pageList .points')].every((e) => /^\\d+%$/.test(e.textContent))"), t)
+            check("Indeed new layout: links go to the job, not an advert", b.js(p, "document.querySelector('#pageList a').href").startswith("https://ca.indeed.com/viewjob?jk="))
+            _, p = popup_for(b, ext, "https://ca.indeed.com/viewjob?jk=n1", indeed_new_page(True))
+            t = b.js(p, "document.body.innerText")
+            check("Indeed new layout: job page remembers the exact date", "Open for 62 days" in t and "Shows pay" in t, t)
             for name, (url, card, want) in SITE_PAGES.items():
-                s, p = popup_for(b, ext, url, "<!doctype html><title>x</title><main>" + card.replace("AGE", "1 day ago").replace("ID", "1001") + card.replace("AGE", "8 months ago").replace("ID", "1002") + "</main>")
+                s, p = popup_for(b, ext, url, "<!doctype html><title>x</title><main>" + card.replace("AGE", "1 day ago").replace("ID", "1001") + card.replace("AGE", "8 months ago").replace("ID", "1002").replace(">Data Analyst<", ">Data Analyst II<").replace('"Data Analyst"', '"Data Analyst II"') + "</main>")
                 got = b.js(p, "document.getElementById('checkAll').textContent")
                 check(name + ": popup finds both jobs", got == "Check all 2 jobs on this page", b.js(p, "document.body.innerText"))
                 b.js(p, "document.getElementById('checkAll').click()")
@@ -242,18 +264,27 @@ def run(part):
             r = an(id="3", title="Software Engineer", location="", links=["https://boards.greenhouse.io/stripe/jobs/1"])
             check("live: removed job is reported closed", r["verdict"] == "closed", r)
             r = an(id="4", title="Astronaut", location="Moon", company="Zzqx Nonexistent Employer")
-            got = b.js(o, """Promise.all([["workable", "huggingface"], ["recruitee", "bunq"], ["smartrecruiters", "BoschGroup"]].map(async ([p, t]) => { const l = RR.PROVIDERS[p].list(await (await fetch(RR.PROVIDERS[p].api(t, "engineer"))).json()); return [p, l.length, Boolean(l[0].id && l[0].title && l[0].company && l[0].url), RR.daysSince(l[0].postedAt, Date.now()) !== null]; }))""")
-            check("live: Workable, Recruitee and SmartRecruiters are read", all(x[1] and x[2] and x[3] for x in got), got)
+            got = b.js(o, """Promise.all([["workable", "huggingface"], ["recruitee", "bunq"], ["smartrecruiters", "BoschGroup"]].map(async ([p, t]) => { const q = await fetch(RR.PROVIDERS[p].api(t, "engineer")); if (q.status === 429) return [p, "rate limited"]; const l = RR.PROVIDERS[p].list(await q.json()); return [p, l.length, Boolean(l[0].id && l[0].title && l[0].company && l[0].url), RR.daysSince(l[0].postedAt, Date.now()) !== null]; }))""")
+            for x in got:
+                if x[1] == "rate limited": print("skip  live: " + x[0] + " asked us to slow down, not checked this time")
+                else: check("live: " + x[0] + " board is read", x[1] and x[2] and x[3], x)
             res = send({"type": "checkCards", "cards": [dict(base, id="7", title=j["title"], location=j["loc"]), dict(base, id="8", title="Astronaut", location="Moon", company="Zzqx Nonexistent Employer")]})["value"]
             check("live: page check confirms one job and not the other", bool(res[0]["official"]) and not res[1]["official"], res)
-            check("live: unknown employer is not accused", r["verdict"] in ("clear", "unknown"), r)
+            names = ["TransCold Distribution Ltd.", "Body Energy Club", "Atlas Alarms Ltd.", "JOTO Imaging Supplies", "The Health Employers Association of BC", "Thales", "Uniway Computers", "BFG Enterprise Services", "Zen Educate", "Bee-Clean Building Maintenance", "Foundever", "KAN Recruitment", "Encorp Pacific Canada", "Happy Planet Foods"]
+            ages = [62, 9, 9, 124, 9, 5, 104, 33, 12, 50, 6, 14, 26, 8]
+            res = send({"type": "checkCards", "cards": [{"site": "indeed", "id": "e%d" % i, "title": "Support Technician", "company": n, "location": "Vancouver, BC", "postedText": "%d days ago" % a} for i, (n, a) in enumerate(zip(names, ages))]})["value"]
+            for x in res: print("        %-40s %-8s %3d%%  %s" % (x["company"], x["verdict"], x["chance"], " / ".join(x["why"])))
+            found = sum("web address" in " ".join(x["why"]) for x in res)
+            check("live: most small Vancouver employers are identified", found >= 9, found)
+            check("live: they do not all get the same answer", len({x["verdict"] for x in res}) >= 2 and len({x["chance"] for x in res}) >= 4)
+            check("live: unknown employer is not accused", r["verdict"] in ("clear", "plain"), r)
             r = an(id="5", title="Clerk", location="", company="Zzqx Nonexistent Employer", description="Write to jobs@mail.stripe.com. " + "Real work. " * 60)
             check("live: old contact domain raises nothing", not any("domain" in x["id"] for x in r["signals"]), r)
             _, p = popup_for(b, ext, "https://boards.greenhouse.io/stripe/jobs/" + j["id"], '<!doctype html><title>x</title><main><h1>' + j["title"] + "</h1>" + DESC + "</main>")
             b.shot(p, "popup-official", 390, 900); b.shot(p, "popup-official-dark", 390, 900, True)
             t = b.js(p, "document.body.innerText")
             check("live: employer name comes from the board", "Stripe" in t, t)
-            check("live: a job open for years is not shown as fine", "On the official board" not in t, t)
+            check("live: a job open for years is not shown as fine", "Confirmed by the employer" not in t, t)
             check("live: popup shows the official posting link", "Official posting" in b.js(p, "document.getElementById('links').innerText"), b.js(p, "document.body.innerText"))
     finally:
         b.p.terminate(); b.p.wait(10); shutil.rmtree(tmp, ignore_errors=True)

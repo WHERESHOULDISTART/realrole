@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RealRole: ghost job and job scam checker",
   "short_name": "RealRole",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Checks a job posting against the employer's official job board, its real age and known scam patterns, and shows you the evidence.",
   "minimum_chrome_version": "121",
   "icons": {

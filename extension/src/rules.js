@@ -99,8 +99,9 @@
   // evidence: { official, domains, history, outcomes, blocked, networkOn }
   function evaluate(job, evidence, now) {
     const ev = evidence || {};
-    const text = job.description || "";
-    const words = text ? text.split(/\s+/).length : 0;
+    const full = job.description || "";
+    const text = full || job.snippet || ""; // result cards carry only a short extract
+    const words = full ? full.split(/\s+/).length : 0;
     const signals = [];
     const add = (axis, id, points, title, detail) => signals.push({ axis, id, points, title, detail: detail || "" });
     const off = ev.official || {};
@@ -126,7 +127,7 @@
     const days = officialDays != null ? officialDays : siteDays;
     if (days != null) {
       const src = officialDays != null ? "According to the employer's own board." : "According to the job site, which may reset dates when a job is reposted.";
-      const n = days + (officialDays == null && age && age.atLeast ? "+" : "");
+      const n = days + (officialDays == null && !job.datePosted && age && age.atLeast ? "+" : "");
       if (days >= 365) add("ghost", "age-365", 60, "Open for " + n + " days", src);
       else if (days >= 180) add("ghost", "age-180", 45, "Open for " + n + " days", src);
       else if (days >= 90) add("ghost", "age-90", 35, "Open for " + n + " days", src);
@@ -157,12 +158,13 @@
       const vac = findText(text, HAS_VACANCY, true);
       if (vac) add("ghost", "vacancy", -10, "States it is for an existing vacancy", "\"" + vac + "\"");
     }
-    if (text) {
+    if (job.salary && !full) add("ghost", "pay-shown", -5, "Shows pay", job.salary);
+    if (full) {
       if (words < 80) add("ghost", "thin", 10, "Very short description", words + " words. Real openings usually say what the job involves.");
       if (job.salary || PAY.test(text)) add("ghost", "pay-shown", -5, "Shows pay", job.salary || "");
       else add("ghost", "pay-hidden", 5, "No pay shown", "Weak signal by itself. Many real jobs omit it where the law allows.");
     }
-    if (job.applicants >= 200 && days >= 30) add("ghost", "crowded", 8, job.applicants + "+ applicants and still open after " + days + " days", "");
+    if (job.applicants >= 200 && days >= 30) add("ghost", "crowded", 8, job.applicants + "+ people have applied or started to, still open after " + days + " days", "");
     const o = ev.outcomes;
     if (o && o.ghosted > 0) add("ghost", "your-history", Math.min(20, 8 * o.ghosted), "This company did not reply to you before", o.ghosted + " earlier application" + (o.ghosted > 1 ? "s" : "") + " you marked as no reply.");
     if (o && o.replied > 0) add("ghost", "your-history-good", -8, "This company has replied to you before", "");
@@ -182,6 +184,20 @@
     }
     if ((!job.company && !exact) || /^(confidential|undisclosed|private (?:employer|company)|hiring company)$/i.test(job.company))
       add("scam", "no-company", 12, "Employer is not named", "You cannot check who is hiring.");
+
+    // --- Is the employer a real, established business? ---
+    const co = ev.company || {};
+    const siteYears = co.ageDays != null ? Math.floor(co.ageDays / 365) : null;
+    const risky = signals.some((s) => s.axis === "scam" && s.points >= 30);
+    let known = exact;
+    const vouch = (id, points, title, detail) => { known = true; add("scam", id, risky ? 0 : points, title, detail); };
+    if (siteYears != null && siteYears >= 2) vouch("company-site", siteYears >= 5 ? -12 : -7, "Employer's web address is " + siteYears + " years old", co.domain + ". Scammers do copy real companies, so check that any contact comes from this address.");
+    else if (co.ageDays != null && co.ageDays < 180 && co.sole) add("scam", "company-site-new", 15, "Employer's web address is only " + co.ageDays + " days old", co.domain);
+    else if (co.domain) add("info", "company-site-found", 0, "Employer has a website", co.domain);
+    else if (co.checked && !(job.reviews >= 5) && !exact) add("info", "company-not-found", 0, "Could not identify the employer automatically", "Common for small local businesses. Look them up before sending personal details.");
+    if (job.reviews >= 5) vouch("company-reviews", job.reviews >= 50 ? -12 : -7, "Reviewed by " + job.reviews + " people here", "Rated " + job.rating + " out of 5.");
+    else if (job.rating > 0) vouch("company-rated", -5, "Has an employer rating here", "Rated " + job.rating + " out of 5.");
+    if (job.rating > 0 && job.rating < 2.5 && job.reviews >= 20) add("info", "low-rating", 0, "Poor reviews from staff", job.rating + " out of 5. Read them before you apply.");
 
     const tm = textModel(job.title, text);
     // Wording alone is weak evidence, so its influence is capped both ways.
@@ -205,18 +221,19 @@
     if (exact || off.status === "gone" || off.status === "absent") checked += 2;
     const confidence = checked >= 3 ? "high" : checked === 2 ? "medium" : "low";
 
+    const chance = 1 - (1 - ghostP) * (1 - scamP);
     let verdict;
     if (strongScam && scamP >= 0.5) verdict = "scam";
     else if (closed) verdict = "closed";
     else if (ghost >= 50) verdict = "ghost";
-    else if (ghost >= 28 || scamP >= 0.2) verdict = "caution";
+    else if (ghost >= 28 || scamP >= 0.2 || chance >= 0.35) verdict = "caution";
     else if (exact) verdict = "verified";
-    else if (confidence === "low") verdict = "unknown";
-    else verdict = "clear";
+    else if (days != null && days < 30 && known) verdict = "clear";
+    else verdict = "plain";
     if (ev.blocked) verdict = "blocked";
 
     signals.sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
-    return { verdict, ghost: clampPct(ghostP), scam: clampPct(scamP), chance: verdict === "unknown" ? null : clampPct(1 - (1 - ghostP) * (1 - scamP)), confidence, closed, signals, label: LABELS[verdict].label, advice: LABELS[verdict].advice, tone: LABELS[verdict].tone };
+    return { verdict, ghost: clampPct(ghostP), scam: clampPct(scamP), chance: clampPct(chance), confidence, closed, signals, label: LABELS[verdict].label, advice: LABELS[verdict].advice, tone: LABELS[verdict].tone };
   }
 
   // For a pasted text, email or chat message: scam rules only.
@@ -233,9 +250,9 @@
     closed: { label: "Closed", tone: "bad", advice: "Skip it, or check the employer's site for a newer version." },
     ghost: { label: "Likely ghost job", tone: "bad", advice: "Put little time in unless someone at the company confirms it is open." },
     caution: { label: "Some concerns", tone: "warn", advice: "Check the reasons below before you tailor an application." },
-    unknown: { label: "Not enough to go on", tone: "flat", advice: "This is not a mark against the job. Use the links below to check it yourself." },
-    clear: { label: "No red flags found", tone: "ok", advice: "Nothing suspicious turned up, but it was not confirmed on an official board." },
-    verified: { label: "On the official board", tone: "good", advice: "The employer lists this job now. Apply on their site to be safe." },
+    plain: { label: "No warning signs", tone: "ok", advice: "Nothing suspicious so far. Read the full ad and look the company up before you share personal details." },
+    clear: { label: "Good signs", tone: "good", advice: "Recently posted by an employer we could identify. Worth applying." },
+    verified: { label: "Confirmed by the employer", tone: "good", advice: "It is on the employer's own job board right now. Apply there to be safe." },
     blocked: { label: "Company you blocked", tone: "flat", advice: "You can unblock it in Settings." }
   };
 

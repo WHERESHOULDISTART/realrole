@@ -19,7 +19,7 @@ There is no account and nothing to build. To update, replace the folder's conten
 ## Use it
 
 - **One job:** open a posting on any job site and click the icon. You get a percentage, a verdict and the evidence.
-- **A page of results:** click **Check all jobs on this page**. Each one is looked up on employers' official boards and sorted, best bets first.
+- **A page of results:** click **Check all jobs on this page**. Every job gets a percentage and its reasons, sorted into **Apply**, **Check first** and **Skip**.
 - **A message:** paste a text, email or WhatsApp message to check it for scam patterns.
 - **Automatic filter:** in Settings, label, fade or hide flagged jobs as you browse. Off by default.
 
@@ -35,9 +35,11 @@ There is no account and nothing to build. To update, replace the folder's conten
 It starts from how common the problem is, then moves the odds with each piece of evidence.
 
 - **False (ghost) job:** starts at 20%. Moved by the posting's true age on the employer's own board, refreshed dates, reposts, "no current vacancy" or talent-pool wording, and whether the job is still listed.
-- **Scam:** starts at 5%. Moved by requests for money, checks, crypto or ID, chat-app hiring, pay that is too good, personal email addresses, newly registered domains, and wording that resembles known scam ads.
+- **Scam:** starts at 5%. Moved by requests for money, checks, crypto or ID, chat-app hiring, pay that is too good, personal email addresses, newly registered domains, and wording that resembles known scam ads. An established company website or many employer reviews lower it a little, but never when there is a strong scam sign.
 
 A scam warning needs at least one strong sign. Weak hints alone never trigger it. An official listing never lowers the scam figure, because scammers copy real jobs.
+
+The employer check looks up the company's website and how old its web address is. Small local businesses are sometimes not found, which does not count against them.
 
 Official boards checked: Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters.
 
@@ -53,6 +55,7 @@ Details are in [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Limits
 
+- Checking a whole page uses only what the results page contains: date, pay, reviews and a short extract. The full ad is read when you open the job.
 - Workday and many smaller job systems have no official lookup yet.
 - Scam checks read English only.
 - Job sites change their pages, which can break reading until it is fixed.

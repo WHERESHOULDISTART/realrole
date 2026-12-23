@@ -16,12 +16,15 @@ let queue = Promise.resolve();
 const locked = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
 
 // ---------- network ----------
+const paused = new Map(); // hosts that asked us to slow down
 async function fetchJson(url) {
+  if ((paused.get(new URL(url).hostname) || 0) > Date.now()) return { error: 429 };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000);
   try {
     const r = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: ctl.signal });
     if (r.status === 404) return { missing: true };
+    if (r.status === 429) paused.set(new URL(url).hostname, Date.now() + 60000);
     return r.ok ? { data: await r.json() } : { error: r.status };
   } catch (e) { return { error: "network" }; } finally { clearTimeout(timer); }
 }
@@ -61,7 +64,8 @@ async function officialStatus(job) {
   if (!job.company) return { status: "unknown" };
   let weaker = null, failed = false;
   for (const token of RR.guessTokens(job.company)) {
-    const providers = idOnly ? ["greenhouse"] : Object.keys(RR.PROVIDERS);
+    // Workable limits requests tightly, so try only the likeliest name there.
+    const providers = idOnly ? ["greenhouse"] : Object.keys(RR.PROVIDERS).filter((p) => p !== "workable" || token === RR.guessTokens(job.company)[0]);
     const boards = await Promise.all(providers.map((p) => loadBoard(p, token, job.title)));
     for (const b of boards) {
       if (b.error) failed = true;
@@ -74,6 +78,36 @@ async function officialStatus(job) {
   return weaker || { status: "unknown", failed };
 }
 
+// Registries answer directly, which avoids rdap.org's rate limit on a full page.
+const RDAP = { com: "https://rdap.verisign.com/com/v1/domain/", net: "https://rdap.verisign.com/net/v1/domain/", ca: "https://rdap.ca.fury.ca/rdap/domain/", org: "https://rdap.publicinterestregistry.org/rdap/domain/" };
+async function domainAge(domain) {
+  const r = await cached("rdap:" + domain, 24 * HOUR, async () => {
+    const x = await fetchJson((RDAP[domain.split(".").pop()] || "https://rdap.org/domain/") + encodeURIComponent(domain));
+    if (x.error) return x;
+    const e = x.data && (x.data.events || []).find((v) => v.eventAction === "registration");
+    return { registered: e ? e.eventDate : null };
+  });
+  return r.registered ? RR.daysSince(r.registered, Date.now()) : null;
+}
+
+// Finds the employer's own website and how long it has existed.
+async function companyFacts(name) {
+  const key = RR.companyKey(name);
+  if (key.length < 3) return {};
+  const r = await cached("company:" + key, 24 * HOUR, async () => {
+    const x = await fetchJson("https://autocomplete.clearbit.com/v1/companies/suggest?query=" + encodeURIComponent(key));
+    if (x.error) return x;
+    const same = (Array.isArray(x.data) ? x.data : []).filter((c) => c.domain && [key, key + " group"].includes(RR.companyKey(c.name))).map((c) => c.domain);
+    return { domains: same.slice(0, 3) };
+  });
+  if (!r.domains) return {};
+  if (!r.domains.length) return { checked: true };
+  // Several companies can share a name. Take the longest-established match.
+  const ages = await Promise.all(r.domains.map(async (domain) => ({ domain, ageDays: await domainAge(domain) })));
+  ages.sort((a, b) => (b.ageDays || 0) - (a.ageDays || 0));
+  return Object.assign({ checked: true, sole: ages.length === 1 }, ages[0]);
+}
+
 async function domainAges(text) {
   const own = RR.emailDomains(text).filter((d) => !RR.FREE_MAIL.test(d)).slice(0, 2);
   return Promise.all(own.map(async (d) => {
@@ -81,13 +115,7 @@ async function domainAges(text) {
     const parts = d.split(".");
     const n = parts.length > 2 && parts[parts.length - 1].length === 2 && parts[parts.length - 2].length <= 3 ? 3 : 2;
     const domain = parts.slice(-n).join(".");
-    const r = await cached("rdap:" + domain, 24 * HOUR, async () => {
-      const x = await fetchJson("https://rdap.org/domain/" + encodeURIComponent(domain));
-      if (x.error) return x;
-      const e = x.data && (x.data.events || []).find((v) => v.eventAction === "registration");
-      return { registered: e ? e.eventDate : null };
-    });
-    return { domain, ageDays: r.registered ? RR.daysSince(r.registered, Date.now()) : null };
+    return { domain, ageDays: await domainAge(domain) };
   }));
 }
 
@@ -127,16 +155,29 @@ const outcomesOf = (tracked, company) => {
 const isBlocked = (cfg, company) => Boolean(company) && cfg.blocked.some((b) => RR.companyKey(b) === RR.companyKey(company));
 const jobKey = (job) => job.site + ":" + (job.id || job.url);
 
+// Result pages often hold exact dates and ratings that the job's own page lacks.
+const KEEP = ["datePosted", "salary", "rating", "reviews", "applicants"];
+const saveFacts = (cards) => locked(async () => {
+  const facts = await get("facts", {});
+  for (const c of cards) if (c.id && c.datePosted) facts[jobKey(c)] = Object.assign({ at: Date.now() }, Object.fromEntries(KEEP.filter((k) => c[k]).map((k) => [k, c[k]])));
+  const keys = Object.keys(facts);
+  if (keys.length > 1500) keys.sort((a, b) => facts[a].at - facts[b].at).slice(0, keys.length - 1500).forEach((k) => delete facts[k]);
+  await set("facts", facts);
+});
+
 // ---------- actions ----------
 async function analyze(job) {
+  const saved = (await get("facts", {}))[jobKey(job)] || {};
+  for (const k of KEEP) if (saved[k] && !job[k]) job[k] = saved[k];
   const cfg = await settings();
-  const [official, domains, seen, tracked] = await Promise.all([
+  const [official, domains, company, seen, tracked] = await Promise.all([
     cfg.network ? officialStatus(job) : { status: "unknown" },
     cfg.network ? domainAges(job.description) : [],
+    cfg.network ? companyFacts(job.company) : {},
     remember([job]), get("tracked", {})
   ]);
   if (!job.company && official.status === "listed" && official.company) job.company = official.company;
-  const report = RR.evaluate(job, { official, domains, history: historyOf(seen, job), outcomes: outcomesOf(tracked, job.company), blocked: isBlocked(cfg, job.company) }, Date.now());
+  const report = RR.evaluate(job, { official, domains, company, history: historyOf(seen, job), outcomes: outcomesOf(tracked, job.company), blocked: isBlocked(cfg, job.company) }, Date.now());
   Object.assign(report, { company: job.company, official: { status: official.status, url: official.url || null, provider: official.provider || null, failed: Boolean(official.failed) }, network: cfg.network, key: jobKey(job), tracked: tracked[jobKey(job)] || null, blockedCompany: isBlocked(cfg, job.company) });
   await locked(async () => {
     const reports = await get("reports", {});
@@ -150,6 +191,7 @@ async function analyze(job) {
 
 // Cards carry little text, so they use local data and earlier full checks only.
 async function scoreCards(cards) {
+  await saveFacts(cards);
   const [cfg, seen, tracked, reports] = [await settings(), await remember(cards), await get("tracked", {}), await get("reports", {})];
   const results = cards.map((c) => {
     const blocked = isBlocked(cfg, c.company);
@@ -164,6 +206,7 @@ async function scoreCards(cards) {
 
 // "Check every job on this page": official-board lookups for each result, a few at a time.
 async function checkCards(cards) {
+  await saveFacts(cards);
   const cfg = await settings();
   const [seen, tracked] = [await remember(cards), await get("tracked", {})];
   const out = [];
@@ -171,10 +214,11 @@ async function checkCards(cards) {
   const worker = async () => {
     while (next < cards.length) {
       const i = next++, c = cards[i];
-      const official = cfg.network ? await officialStatus(c) : { status: "unknown" };
-      const r = RR.evaluate(c, { official, history: historyOf(seen, c), outcomes: outcomesOf(tracked, c.company), blocked: isBlocked(cfg, c.company) }, Date.now());
-      const top = r.signals.find((s) => s.points > 0) || r.signals[0];
-      out[i] = { title: c.title, company: c.company, url: c.url, official: official.url || "", verdict: r.verdict, label: r.label, tone: r.tone, chance: r.chance, why: r.closed || (top ? top.title : "") };
+      const [official, company] = cfg.network ? await Promise.all([officialStatus(c), companyFacts(c.company)]) : [{ status: "unknown" }, {}];
+      const r = RR.evaluate(c, { official, company, history: historyOf(seen, c), outcomes: outcomesOf(tracked, c.company), blocked: isBlocked(cfg, c.company) }, Date.now());
+      // Say what was found, good and bad, worst first.
+      const facts = r.signals.filter((s) => s.id !== "pay-hidden").sort((a, b) => b.points - a.points).map((s) => s.title);
+      out[i] = { title: c.title, company: c.company, url: c.url, official: official.url || "", verdict: r.verdict, label: r.label, tone: r.tone, chance: r.chance, why: (r.closed ? [r.closed] : facts).slice(0, 4) };
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
@@ -217,7 +261,7 @@ const HANDLERS = {
     await set("settings", cfg);
     return cfg.blocked;
   }),
-  clearData: async () => { await locked(() => chrome.storage.local.remove(["seen", "reports", "tracked"])); await chrome.storage.session.clear(); return true; }
+  clearData: async () => { await locked(() => chrome.storage.local.remove(["seen", "reports", "tracked", "facts"])); await chrome.storage.session.clear(); return true; }
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

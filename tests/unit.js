@@ -61,8 +61,8 @@ eq("empty board", RR.matchBoard(job(), B("greenhouse", []), null).status, "unkno
 // Verdicts
 const listed = { status: "listed", via: "link", provider: "Greenhouse", postedAt: ago(5) };
 eq("fresh and listed", run({}, { official: listed }).verdict, "verified");
-eq("fresh, unverified", run({}).verdict, "clear");
-eq("bare card is unknown", run({ description: "", datePosted: null }).verdict, "unknown");
+eq("fresh, employer not identified", run({}).verdict, "plain");
+eq("bare card still gets an answer", run({ description: "", datePosted: null }).verdict, "plain");
 eq("gone", run({}, { official: { status: "gone", provider: "Lever" } }).verdict, "closed");
 eq("expired", run({ validThrough: ago(10) }).verdict, "closed");
 eq("old repost", run({ datePosted: null, postedText: "Reposted 4 months ago" }).verdict, "caution");
@@ -79,7 +79,7 @@ eq("manager of a talent community is a job", ids(run({ title: "Talent Community 
 eq("may not be available", run({ description: LONG + " This is a future opportunity that may not be immediately available." }).verdict, "ghost");
 eq("pipeline text", ids(run({ description: LONG + " Join our talent community to hear about roles." }), "ghost"), ["pipeline"]);
 for (const t of ["You are always looking to improve upon the status quo.", "We are committed to working with the broadest talent pool possible.", "Experience with talent pipeline management."]) eq("not pipeline: " + t, ids(run({ description: LONG + " " + t }), "ghost"), []);
-eq("no pay alone is harmless", run({ description: LONG.replace(/Salary.*/, "") }).verdict, "clear");
+eq("no pay alone is harmless", run({ description: LONG.replace(/Salary.*/, "") }).verdict, "plain");
 eq("two reposts", ids(run({}, { history: { otherIds: 2, spanDays: 60 } }), "ghost"), ["seen-before"]);
 eq("blocked", run({}, { blocked: true }).verdict, "blocked");
 
@@ -100,8 +100,20 @@ eq("scam beats official listing", RR.evaluate(job({ description: LONG + " Pay a 
 eq("new domain", run({}, { domains: [{ domain: "acme-careers.co", ageDays: 12 }] }).verdict, "scam");
 
 // Percentages
+function scamAt(ev) { return run({ description: LONG + " You must pay a $50 registration fee to start." }, ev).scam; }
 const P = (o, ev) => run(o, ev);
-eq("unknown gives no percentage", P({ description: "", datePosted: null }).chance, null);
+eq("every job gets a percentage", P({ description: "", datePosted: null }).chance > 0, true);
+const site15 = { company: { checked: true, domain: "acme.com", ageDays: 5500, sole: true } };
+eq("fresh job, known employer", P({}, site15).verdict, "clear");
+eq("card with known employer", P({ description: "", snippet: "Help our customers.", salary: "$25 an hour" }, site15).verdict, "clear");
+eq("known employer lowers scam chance", P({}, site15).scam < P({}).scam, true);
+eq("known employer never excuses a scam", scamAt(site15), scamAt({}));
+eq("old job at a known employer is not cleared", P({ datePosted: ago(120) }, site15).verdict, "caution");
+eq("label agrees with percentage", [5, 20, 40, 62, 80, 100, 150, 400].every((d) => { const r = P({ datePosted: ago(d) }); return (r.chance >= 35) === !["plain", "clear"].includes(r.verdict); }), true);
+eq("exact date beats 30+", P({ datePosted: ago(62), postedText: "30+ days ago" }).signals.some((s) => s.title === "Open for 62 days"), true);
+eq("reviews count as known", P({ reviews: 811, rating: 3.2 }).verdict, "clear");
+eq("unidentified employer is a note, not a mark against", P({}, { company: { checked: true } }).chance, P({}).chance);
+eq("scam text in a card extract", P({ description: "", snippet: "Pay a $50 registration fee to start." }).verdict, "scam");
 eq("fresh official job is low risk", P({}, { official: listed }).chance < 20, true);
 eq("scam text is high risk", scam("You must pay a $50 registration fee. Contact us on WhatsApp.").scam > 85, true);
 eq("older means higher", P({ datePosted: ago(200) }).ghost > P({ datePosted: ago(70) }).ghost, true);
