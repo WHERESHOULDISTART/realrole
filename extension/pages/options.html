@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>RealRole settings</title><link rel="stylesheet" href="ui.css"></head>
+<body>
+<main class="page">
+  <header><h1>RealRole</h1><p>Open a job posting on any site and click the RealRole icon in the toolbar. You get the chance that it is a false or scam job, and the evidence. On a results page, one button checks every job. Nothing here needs switching on first.</p></header>
+
+  <section><h2>Filter job lists automatically</h2>
+    <p>Switch on a site to label or hide suspicious jobs in its search results. Chrome will ask for your permission.</p>
+    <label class="choice"><input type="checkbox" data-site="indeed"><span>Indeed</span></label>
+    <label class="choice"><input type="checkbox" data-site="glassdoor"><span>Glassdoor</span></label>
+    <label class="choice"><input type="checkbox" data-site="ziprecruiter"><span>ZipRecruiter</span></label>
+    <label class="choice"><input type="checkbox" data-site="dice"><span>Dice</span></label>
+    <label class="choice"><input type="checkbox" data-site="simplyhired"><span>SimplyHired</span></label>
+    <label class="choice"><input type="checkbox" data-site="naukri"><span>Naukri</span></label>
+    <label class="choice"><input type="checkbox" data-site="linkedin"><span>LinkedIn</span></label>
+    <p class="note"><strong>Before you switch on LinkedIn:</strong> LinkedIn's rules do not allow extensions that change how its pages look or copy data from them, and it may restrict accounts that use them. Clicking the RealRole icon does not change the page, but it does read the job on it.</p>
+    <p id="siteStatus" role="status"></p>
+  </section>
+
+  <section><h2>What to do with flagged jobs</h2>
+    <label class="choice"><input type="radio" name="mode" value="label"><span>Label them</span></label>
+    <label class="choice"><input type="radio" name="mode" value="dim"><span>Label and fade them</span></label>
+    <label class="choice"><input type="radio" name="mode" value="hide"><span>Hide them. A button shows how many and brings them back.</span></label>
+    <p>Fade or hide these:</p>
+    <label class="choice"><input type="checkbox" data-hide="scam"><span>Scam warnings</span></label>
+    <label class="choice"><input type="checkbox" data-hide="closed"><span>Closed jobs</span></label>
+    <label class="choice"><input type="checkbox" data-hide="ghost"><span>Likely ghost jobs</span></label>
+    <label class="choice"><input type="checkbox" data-hide="caution"><span>Jobs with some concerns</span></label>
+    <label class="choice"><input type="checkbox" data-hide="blocked"><span>Companies you blocked</span></label>
+  </section>
+
+  <section><h2>Online checks</h2>
+    <label class="choice"><input type="checkbox" id="network"><span>Look jobs up on official boards and check how old contact domains are.<br><span class="dim">Sends the company name to Greenhouse, Lever, Ashby, Workable, Recruitee and SmartRecruiters (which also gets the job title), and contact email domains to rdap.org. Never sends your name, your history or the job text.</span></span></label>
+  </section>
+
+  <section><h2>Blocked companies</h2>
+    <label for="blocked" class="dim">One per line</label>
+    <textarea id="blocked" rows="4"></textarea>
+    <div class="row"><button id="saveBlocked" type="button">Save list</button><span id="blockedStatus" role="status"></span></div>
+  </section>
+
+  <section><h2>My applications</h2><div id="tracked"></div></section>
+
+  <section><h2>Your data</h2>
+    <p>History, applications and settings stay in this browser. There is no account, server or analytics.</p>
+    <div class="row"><button id="export" type="button">Export as JSON</button><button id="clear" type="button">Delete history and applications</button><span id="dataStatus" role="status"></span></div>
+  </section>
+</main>
+<script src="../src/sites.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

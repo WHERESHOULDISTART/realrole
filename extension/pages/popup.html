@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>RealRole</title><link rel="stylesheet" href="ui.css"></head>
+<body>
+<main class="popup">
+  <p id="status" role="status">Checking this job...</p>
+  <button id="anyway" type="button" hidden>Check this page anyway</button>
+  <section id="page" hidden>
+    <button id="checkAll" type="button"></button>
+    <p id="pageStatus" class="dim" role="status"></p>
+    <ul id="pageList" class="signals"></ul>
+  </section>
+  <div id="result" hidden style="display:grid;gap:14px">
+    <div class="job"><strong id="title"></strong><span id="company" class="dim"></span></div>
+    <div><p id="verdict" class="verdict"></p><p id="chance"></p><p id="advice" class="dim"></p></div>
+    <div class="meters">
+      <span>False (ghost) job</span><meter id="ghost" min="0" max="100" low="40" high="70" optimum="0"></meter><span id="ghostN"></span>
+      <span>Scam</span><meter id="scam" min="0" max="100" low="20" high="50" optimum="0"></meter><span id="scamN"></span>
+    </div>
+    <p id="confidence" class="dim"></p>
+    <section><h2>What we found</h2><ul id="signals" class="signals"></ul></section>
+    <section><h2>Check it yourself</h2><div id="links" class="links"></div></section>
+    <div class="row">
+      <label for="track">My application</label>
+      <select id="track"><option value="">Not tracked</option><option value="applied">Applied</option><option value="replied">They replied</option><option value="ghosted">No reply</option></select>
+    </div>
+    <div class="row"><button id="copy" type="button">Copy report</button><button id="block" type="button"></button></div>
+  </div>
+  <details id="message"><summary>Check a text, email or chat message</summary>
+    <label for="msg" class="dim">Paste the message. It is checked in your browser.</label>
+    <textarea id="msg" rows="4"></textarea>
+    <button id="checkMsg" type="button">Check message</button>
+    <div id="msgOut" role="status"></div>
+  </details>
+  <p class="dim"><a id="settings" href="options.html" target="_blank">Settings</a></p>
+</main>
+<script src="../src/text.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

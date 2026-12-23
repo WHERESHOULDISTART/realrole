@@ -1,0 +1,16 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/unit.js
+      - run: cp -r extension realrole && zip -r realrole.zip realrole
+      - run: gh release create "$GITHUB_REF_NAME" realrole.zip --title "RealRole $GITHUB_REF_NAME" --notes "Download realrole.zip, unzip it, and follow the install steps in the README."
+        env:
+          GH_TOKEN: ${{ github.token }}

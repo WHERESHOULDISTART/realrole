@@ -1,0 +1,69 @@
+{
+  "manifest_version": 3,
+  "name": "RealRole: ghost job and job scam checker",
+  "short_name": "RealRole",
+  "version": "0.2.0",
+  "description": "Checks a job posting against the employer's official job board, its real age and known scam patterns, and shows you the evidence.",
+  "minimum_chrome_version": "121",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "pages/popup.html",
+    "default_title": "Check this job with RealRole"
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "scripts": [
+      "src/text.js",
+      "src/sites.js",
+      "src/boards.js",
+      "src/model.js",
+      "src/rules.js",
+      "src/background.js"
+    ]
+  },
+  "options_ui": {
+    "page": "pages/options.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "https://*.linkedin.com/*",
+    "https://*.indeed.com/*",
+    "https://*.glassdoor.com/*",
+    "https://*.glassdoor.ca/*",
+    "https://*.glassdoor.co.uk/*",
+    "https://*.glassdoor.co.in/*",
+    "https://*.glassdoor.com.au/*",
+    "https://*.glassdoor.ie/*",
+    "https://*.glassdoor.de/*",
+    "https://*.glassdoor.fr/*",
+    "https://*.glassdoor.nl/*",
+    "https://*.glassdoor.sg/*",
+    "https://*.glassdoor.co.nz/*",
+    "https://*.glassdoor.com.hk/*",
+    "https://*.ziprecruiter.com/*",
+    "https://*.dice.com/*",
+    "https://*.simplyhired.com/*",
+    "https://*.naukri.com/*"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "realrole@whereshouldistart.github.io",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    }
+  }
+}
